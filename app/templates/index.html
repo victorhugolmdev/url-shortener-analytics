@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>URL Shortener + Analytics</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div class="max-w-4xl mx-auto px-4 py-10 space-y-8">
+    <header class="space-y-2">
+      <h1 class="text-3xl font-bold tracking-tight text-white">URL Shortener + Analytics</h1>
+      <p class="text-slate-400 text-sm">Encurte links, acompanhe cliques em tempo real e veja métricas por dia.</p>
+    </header>
+
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-6">
+      <form id="create-form" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <input
+          id="original-url"
+          type="url"
+          required
+          placeholder="https://exemplo.com/artigo"
+          class="md:col-span-2 rounded-lg bg-slate-950 border border-slate-700 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+        />
+        <input
+          id="custom-code"
+          type="text"
+          placeholder="código opcional (ex: meu-link)"
+          class="rounded-lg bg-slate-950 border border-slate-700 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+        />
+        <button
+          type="submit"
+          class="md:col-span-3 bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2.5 px-4 rounded-lg text-sm transition cursor-pointer"
+        >
+          Encurtar URL
+        </button>
+      </form>
+      <p id="form-feedback" class="mt-3 text-sm text-slate-300"></p>
+    </section>
+
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-semibold text-white">Links criados</h2>
+        <button id="refresh-btn" class="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Atualizar</button>
+      </div>
+      <div id="links-list" class="space-y-3 text-sm"></div>
+    </section>
+
+    <section id="stats-panel" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-semibold text-white">Estatísticas: <span id="stats-code" class="text-indigo-400"></span></h2>
+        <span id="stats-total" class="text-sm font-semibold bg-slate-800 px-3 py-1 rounded-full"></span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-4">
+          <h3 class="font-medium text-slate-300 mb-2">Cliques por dia</h3>
+          <ul id="stats-days" class="space-y-1 text-slate-400"></ul>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-4">
+          <h3 class="font-medium text-slate-300 mb-2">Principais origens (Referrer)</h3>
+          <ul id="stats-referrers" class="space-y-1 text-slate-400"></ul>
+        </div>
+      </div>
+      <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 text-sm">
+        <h3 class="font-medium text-slate-300 mb-2">Últimos acessos</h3>
+        <ul id="stats-recent" class="space-y-2 text-slate-400"></ul>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const form = document.getElementById("create-form");
+    const feedback = document.getElementById("form-feedback");
+    const linksList = document.getElementById("links-list");
+    const refreshBtn = document.getElementById("refresh-btn");
+
+    async function copyShortUrl(url, btn) {
+      await navigator.clipboard.writeText(url);
+      const originalText = btn.textContent;
+      btn.textContent = "Copiado!";
+      setTimeout(() => { btn.textContent = originalText; }, 1500);
+    }
+
+    async function loadLinks() {
+      const res = await fetch("/api/links");
+      const items = await res.json();
+      if (!items.length) {
+        linksList.innerHTML = '<p class="text-slate-500">Nenhum link criado ainda.</p>';
+        return;
+      }
+      linksList.innerHTML = items.map((item) => {
+        const shortUrl = `${window.location.origin}/${item.code}`;
+        return `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div class="space-y-0.5 overflow-hidden">
+              <a href="/${item.code}" target="_blank" rel="noopener noreferrer" class="font-semibold text-indigo-400 hover:underline">${shortUrl}</a>
+              <p class="text-xs text-slate-400 truncate">${item.original_url}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs text-slate-300 bg-slate-800 px-2.5 py-1 rounded">${item.total_clicks} cliques</span>
+              <button onclick="copyShortUrl('${shortUrl}', this)" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded cursor-pointer">Copiar</button>
+              <button onclick="openStats('${item.code}')" class="text-xs bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 px-3 py-1.5 rounded cursor-pointer">Métricas</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function openStats(code) {
+      const res = await fetch(`/api/links/${code}/stats`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const panel = document.getElementById("stats-panel");
+      panel.classList.remove("hidden");
+      document.getElementById("stats-code").textContent = data.code;
+      document.getElementById("stats-total").textContent = `${data.total_clicks} cliques totais`;
+
+      const daysEntries = Object.entries(data.clicks_by_day);
+      document.getElementById("stats-days").innerHTML = daysEntries.length
+        ? daysEntries.map(([d, c]) => `<li class="flex justify-between"><span>${d}</span><strong>${c}</strong></li>`).join("")
+        : "<li>Sem cliques registrados</li>";
+
+      const refEntries = Object.entries(data.top_referrers);
+      document.getElementById("stats-referrers").innerHTML = refEntries.length
+        ? refEntries.map(([r, c]) => `<li class="flex justify-between gap-2"><span class="truncate">${r}</span><strong>${c}</strong></li>`).join("")
+        : "<li>Sem dados</li>";
+
+      const recent = data.recent_clicks || [];
+      document.getElementById("stats-recent").innerHTML = recent.length
+        ? recent.map((ev) => `
+            <li class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-slate-900 pb-1.5">
+              <span class="truncate text-xs text-slate-300">${ev.user_agent || "User-Agent não informado"}</span>
+              <span class="text-xs text-slate-500 shrink-0">${ev.clicked_at}</span>
+            </li>
+          `).join("")
+        : "<li class='text-xs text-slate-500'>Nenhum acesso recente</li>";
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      feedback.textContent = "Criando link...";
+      const original_url = document.getElementById("original-url").value.trim();
+      const customRaw = document.getElementById("custom-code").value.trim();
+      const payload = { original_url };
+      if (customRaw) payload.custom_code = customRaw;
+
+      const res = await fetch("/api/links", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        feedback.textContent = data.detail || "Erro ao criar link.";
+        feedback.className = "mt-3 text-sm text-rose-400";
+        return;
+      }
+      feedback.innerHTML = `Link criado: <a href="/${data.code}" target="_blank" rel="noopener noreferrer" class="text-indigo-400 underline">${window.location.origin}/${data.code}</a>`;
+      feedback.className = "mt-3 text-sm text-emerald-400";
+      form.reset();
+      loadLinks();
+    });
+
+    refreshBtn.addEventListener("click", loadLinks);
+    loadLinks();
+  </script>
+</body>
+</html>
