@@ -74,6 +74,20 @@
     const linksList = document.getElementById("links-list");
     const refreshBtn = document.getElementById("refresh-btn");
 
+    function formatApiError(detail) {
+      if (!detail) return "Erro ao criar link.";
+      if (typeof detail === "string") return detail;
+      if (Array.isArray(detail)) {
+        return detail
+          .map((err) => {
+            const field = Array.isArray(err.loc) ? err.loc[err.loc.length - 1] : "";
+            return field ? `${field}: ${err.msg}` : err.msg;
+          })
+          .join(" | ");
+      }
+      return JSON.stringify(detail);
+    }
+
     async function copyShortUrl(url, btn) {
       await navigator.clipboard.writeText(url);
       const originalText = btn.textContent;
@@ -139,26 +153,33 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       feedback.textContent = "Criando link...";
+      feedback.className = "mt-3 text-sm text-slate-300";
+
       const original_url = document.getElementById("original-url").value.trim();
       const customRaw = document.getElementById("custom-code").value.trim();
       const payload = { original_url };
       if (customRaw) payload.custom_code = customRaw;
 
-      const res = await fetch("/api/links", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        feedback.textContent = data.detail || "Erro ao criar link.";
+      try {
+        const res = await fetch("/api/links", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          feedback.textContent = formatApiError(data.detail);
+          feedback.className = "mt-3 text-sm text-rose-400";
+          return;
+        }
+        feedback.innerHTML = `Link criado: <a href="/${data.code}" target="_blank" rel="noopener noreferrer" class="text-indigo-400 underline">${window.location.origin}/${data.code}</a>`;
+        feedback.className = "mt-3 text-sm text-emerald-400";
+        form.reset();
+        loadLinks();
+      } catch (err) {
+        feedback.textContent = "Falha de comunicação com o servidor.";
         feedback.className = "mt-3 text-sm text-rose-400";
-        return;
       }
-      feedback.innerHTML = `Link criado: <a href="/${data.code}" target="_blank" rel="noopener noreferrer" class="text-indigo-400 underline">${window.location.origin}/${data.code}</a>`;
-      feedback.className = "mt-3 text-sm text-emerald-400";
-      form.reset();
-      loadLinks();
     });
 
     refreshBtn.addEventListener("click", loadLinks);
